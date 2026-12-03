@@ -18,10 +18,15 @@ save_level :: proc(level: ^Level, num: int) {
 }
 
 load_level :: proc(level: ^Level, num: int, allocator := context.allocator) {
-	level_path, alloc_err := filepath.join({"assets", "levels", fmt.tprintf("lvl_{}", num)}, context.temp_allocator)
+	level_path, alloc_err := filepath.join({"assets", "levels", fmt.tprintf("lvl_{}.level", num)}, context.temp_allocator)
 	assert(alloc_err == nil)
 
 	level_bytes, read_err := os.read_entire_file(level_path, allocator)
+	if read_err == .Not_Exist {
+		fmt.eprintfln("{} doesn't exist", level_path)
+		level^ = {}
+		return
+	}
 	assert(read_err == nil, os.error_string(read_err))
 
 	assert(len(level_bytes) == size_of(Level))
