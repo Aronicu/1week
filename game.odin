@@ -1,5 +1,8 @@
 package main
 
+import "core:math"
+import "core:fmt"
+import lm "core:math/linalg"
 import k2 "karl2d"
 
 CELL_SIZE :: 32
@@ -8,22 +11,32 @@ GRID_SIZE :: [2]int { 16, 16 }
 Vec2 :: [2]f32
 IVec2 :: [2]i32
 
-Tile :: enum u8 {
+Static_Tile :: enum u8 {
 	Air,
 	Brick,
+	Grass,
+}
+
+Tile_Colors := [Static_Tile]k2.Color {
+	.Air = {},
+	.Brick = k2.GRAY,
+	.Grass = k2.GREEN,
 }
 
 Level :: struct {
 	player_pos: IVec2,
-	tiles: [GRID_SIZE.x * GRID_SIZE.y]Tile
+	static_tiles: [GRID_SIZE.x * GRID_SIZE.y]Static_Tile,
 }
 
 Game_State :: struct {
 	current_level: Level,
+	editor_mode: bool,
+	editor_current_tile: Static_Tile,
 }
 
 game_init :: proc(allocator := context.allocator) -> (g: ^Game_State) {
 	g = new(Game_State, allocator)
+	g.editor_current_tile = .Brick
 	return
 }
 
@@ -32,16 +45,52 @@ game_frame :: proc(g: ^Game_State) {
 
 	player_pos := &g.current_level.player_pos
 
+	if k2.key_went_down(.F1) { g.editor_mode = !g.editor_mode }
+
 	if k2.key_went_down(.W, true) { player_pos.y -= 1 }
 	if k2.key_went_down(.S, true) { player_pos.y += 1 }
 	if k2.key_went_down(.A, true) { player_pos.x -= 1 }
 	if k2.key_went_down(.D, true) { player_pos.x += 1 }
 
-	k2.clear(k2.BLACK)
+	k2.clear(k2.RL_BEIGE)
 	draw_to_screen(player_pos^, k2.RED)
+	for y in 0..<GRID_SIZE.y {
+		for x in 0..<GRID_SIZE.x {
+			tile := g.current_level.static_tiles[x * GRID_SIZE.x + y]
+			if tile == .Air { continue }
+			color := Tile_Colors[tile]
+			draw_to_screen({ i32(x), i32(y) }, color)
+		}
+	}
+
+	// TODO(Aron): Factor this out
+	if g.editor_mode {
+		gmp := screen_to_grid(k2.get_mouse_position())
+		draw_to_screen(gmp, Tile_Colors[g.editor_current_tile])
+		if k2.key_went_down(.Left) {
+			g.editor_current_tile = Static_Tile(math.wrap(f32(g.editor_current_tile) - 1, f32(len(Static_Tile))))
+		} else if k2.key_went_down(.Right) {
+			g.editor_current_tile = Static_Tile(math.wrap(f32(g.editor_current_tile) + 1, f32(len(Static_Tile))))
+		}
+
+		if k2.mouse_button_is_held(.Left) {
+			g.current_level.static_tiles[int(gmp.x) * GRID_SIZE.x + int(gmp.y)] = g.editor_current_tile
+		} else if k2.mouse_button_is_held(.Right) {
+			g.current_level.static_tiles[int(gmp.x) * GRID_SIZE.x + int(gmp.y)] = .Air
+		}
+
+		if k2.key_is_held(.Left_Control) && k2.key_went_down(.S) {
+			save_level(&g.current_level, 1)
+		}
+		k2.draw_text("Editor Mode", {}, 16, k2.WHITE)
+	}
 	k2.present()
 }
 
 draw_to_screen :: proc(grid_pos: IVec2, color: k2.Color) {
 	k2.draw_rect(k2.rect_from_pos_size(Vec2(grid_pos * IVec2 { CELL_SIZE, CELL_SIZE }), { CELL_SIZE, CELL_SIZE }), color)
+}
+
+screen_to_grid :: #force_inline proc "contextless" (pos: Vec2) -> IVec2 {
+	return IVec2(lm.floor(pos / Vec2(CELL_SIZE)))
 }
